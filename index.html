@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <!-- viewport-fit=cover — щоб на iPhone з «чубчиком» нижня панель не ховалась -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tests — Deutsch</title>
+  <meta name="description" content="Тренажер для підготовки до тестів німецькою мовою">
+  <!-- Колір верхньої панелі браузера на телефоні (світла / темна тема) -->
+  <meta name="theme-color" content="#2f6fde" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14181f" media="(prefers-color-scheme: dark)">
+  <!-- PWA: маніфест (назва, іконки) та іконки для телефонів -->
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="./icons/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <!-- iPhone: запуск з головного екрана без адресного рядка -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Tests">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+
+  <!-- ===== Шапка ===== -->
+  <header class="app-header">
+    <h1 class="app-title" id="header-title">Навчання</h1>
+    <button class="icon-btn" id="btn-settings" type="button" aria-label="Налаштування" title="Налаштування">⚙</button>
+  </header>
+
+  <!-- Сюди виводиться повідомлення, якщо щось зовсім не працює (напр. немає IndexedDB) -->
+  <div id="fatal-error" class="fatal" hidden></div>
+
+  <main id="main">
+
+    <!-- ===== Екран 1: Навчання (головний) ===== -->
+    <section class="screen" id="screen-learn" data-title="Навчання">
+      <!-- Привітання при першому запуску (показується, якщо база порожня) -->
+      <div class="card welcome" id="welcome-card" hidden>
+        <h2>Вітаю! 👋</h2>
+        <p>У базі ще немає жодного запитання. З чого почнемо?</p>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="btn-load-starter" type="button">Завантажити приклади</button>
+          <button class="btn" id="btn-start-empty" type="button">Почати з порожнього</button>
+        </div>
+      </div>
+
+      <div id="learn-content"><!-- заповнюється з app.js --></div>
+    </section>
+
+    <!-- ===== Екран 2: Вправа (без вкладки в навігації) ===== -->
+    <section class="screen" id="screen-exercise" data-title="Вправа" hidden>
+      <div id="exercise-content"></div>
+    </section>
+
+    <!-- ===== Екран 3: Запитання (редактор) ===== -->
+    <section class="screen" id="screen-questions" data-title="Запитання" hidden>
+      <div id="questions-content"></div>
+    </section>
+
+    <!-- ===== Екран 4: Прогрес ===== -->
+    <section class="screen" id="screen-progress" data-title="Прогрес" hidden>
+      <div id="progress-content"></div>
+    </section>
+
+    <!-- ===== Екран 5: Налаштування ===== -->
+    <section class="screen" id="screen-settings" data-title="Налаштування" hidden>
+      <div id="settings-content"></div>
+    </section>
+
+  </main>
+
+  <!-- ===== Нижня навігація ===== -->
+  <nav class="bottom-nav" aria-label="Головне меню">
+    <button class="nav-btn" type="button" data-screen="learn">
+      <span class="nav-icon" aria-hidden="true">📚</span><span>Навчання</span>
+    </button>
+    <button class="nav-btn" type="button" data-screen="questions">
+      <span class="nav-icon" aria-hidden="true">📝</span><span>Запитання</span>
+    </button>
+    <button class="nav-btn" type="button" data-screen="progress">
+      <span class="nav-icon" aria-hidden="true">📊</span><span>Прогрес</span>
+    </button>
+    <button class="nav-btn" type="button" data-screen="settings">
+      <span class="nav-icon" aria-hidden="true">⚙</span><span>Налаштування</span>
+    </button>
+  </nav>
+
+  <!-- Банер «Доступна нова версія» (показує app.js, коли service worker завантажив оновлення) -->
+  <div id="update-banner" class="update-banner" role="status" hidden>
+    <span>Доступна нова версія</span>
+    <button class="btn btn-primary" type="button" id="btn-update">Оновити</button>
+  </div>
+
+  <!-- Коротке спливаюче повідомлення внизу екрана -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Повідомлення, якщо JavaScript вимкнено -->
+  <noscript><p class="fatal">Для роботи застосунку потрібно увімкнути JavaScript.</p></noscript>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Автотести checker.js</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; font-size: 16px; color-scheme: light dark; }
+    h1 { font-size: 1.3rem; }
+    #summary { font-size: 1.2rem; font-weight: 700; padding: 12px; border-radius: 10px; margin-bottom: 16px; }
+    .all-ok { background: #e2f5ea; color: #155c33; }
+    .has-fail { background: #fde6e6; color: #8a1f1f; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #ccc; vertical-align: top; overflow-wrap: anywhere; }
+    tr.fail td { background: #fde6e6; color: #8a1f1f; }
+    .ok { color: #1f8a4c; font-weight: 700; }
+    .bad { color: #c23b3b; font-weight: 700; }
+    code { font-size: .95em; }
+  </style>
+</head>
+<body>
+  <h1>Автотести для checker.js</h1>
+  <div id="summary">Виконується…</div>
+  <table>
+    <thead><tr><th>#</th><th>Що перевіряємо</th><th>Очікується</th><th>Отримано</th><th>Повідомлення</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <script type="module">
+    import { check, normalize, distance, allowedErrors, makeDiff } from "../js/checker.js";
+
+    // Кожен тест: [опис, введення, запитання, очікуваний результат]
+    const cases = [
+      // --- базові випадки з CLAUDE.md ---
+      ["регістр не важливий", "berlin", { answers: ["Berlin"] }, "correct"],
+      ["перестановка літер (normal)", "Berlni", { answers: ["Berlin"], tolerance: "normal" }, "almost"],
+      ["ue = ü", "Muenchen", { answers: ["München"] }, "correct"],
+      ["ss = ß", "strasse", { answers: ["Straße"] }, "correct"],
+      ["неправильний артикль (обов'язковий)", "der Bescheinigung", { answers: ["die Bescheinigung"], requireArticle: true }, "wrong"],
+      ["зовсім інше слово", "Hamburg", { answers: ["Berlin"] }, "wrong"],
+      ["порожній рядок", "", { answers: ["Berlin"] }, "wrong"],
+
+      // --- нормалізація ---
+      ["пробіли на початку й у кінці", "   Berlin   ", { answers: ["Berlin"] }, "correct"],
+      ["кілька пробілів усередині", "der    Bundestag", { answers: ["der Bundestag"] }, "correct"],
+      ["крапка в кінці", "Berlin.", { answers: ["Berlin"] }, "correct"],
+      ["знак питання і лапки", "„Berlin“?", { answers: ["Berlin"] }, "correct"],
+      ["ВЕЛИКІ ЛІТЕРИ", "BERLIN", { answers: ["Berlin"] }, "correct"],
+      ["ae = ä", "Baer", { answers: ["Bär"] }, "correct"],
+      ["oe = ö", "schoen", { answers: ["schön"] }, "correct"],
+      ["NFD-умлаут (u + ̈) = ü", "München", { answers: ["München"] }, "correct"],
+      ["лише пробіли = порожньо", "    ", { answers: ["Berlin"] }, "wrong"],
+      ["undefined замість тексту", undefined, { answers: ["Berlin"] }, "wrong"],
+
+      // --- допуск помилок ---
+      ["перестановка, strict", "Berlni", { answers: ["Berlin"], tolerance: "strict" }, "wrong"],
+      ["коротке слово, 1 помилка, normal", "Ufe", { answers: ["Ufer"], tolerance: "normal" }, "wrong"],
+      ["коротке слово, 1 помилка, lenient", "Ufe", { answers: ["Ufer"], tolerance: "lenient" }, "almost"],
+      ["9–15 символів, 2 помилки, normal", "Beschenigng", { answers: ["Bescheinigung"], tolerance: "normal" }, "almost"],
+      ["9–15 символів, 3 помилки, normal", "Beschenign", { answers: ["Bescheinigung"], tolerance: "normal" }, "wrong"],
+      ["9–15 символів, 3 помилки, lenient", "Beschenign", { answers: ["Bescheinigung"], tolerance: "lenient" }, "almost"],
+      ["16+ символів, 2 помилки, normal", "Linienzugbeinflusung", { answers: ["Linienzugbeeinflussung"], tolerance: "normal" }, "almost"],
+      ["пропущений умлаут (u замість ü)", "Munchen", { answers: ["München"], tolerance: "normal" }, "almost"],
+      ["числа: 15 замість 16", "15", { answers: ["16"] }, "wrong"],
+
+      // --- кілька варіантів відповіді ---
+      ["другий варіант зі списку", "lebe", { answers: ["wohne", "lebe"], tolerance: "strict" }, "correct"],
+      ["найкращий збіг серед варіантів", "Bundestg", { answers: ["Bundesrat", "Bundestag"] }, "almost"],
+
+      // --- артиклі ---
+      ["правильний артикль (обов'язковий)", "die Bescheinigung", { answers: ["die Bescheinigung"], requireArticle: true }, "correct"],
+      ["артикль пропущено (обов'язковий)", "Bescheinigung", { answers: ["die Bescheinigung"], requireArticle: true }, "wrong"],
+      ["артикль не обов'язковий — без нього", "Bundestag", { answers: ["der Bundestag"] }, "correct"],
+      ["артикль не обов'язковий — з ним", "der Bundestag", { answers: ["Bundestag"] }, "correct"],
+      ["обов'язковий артикль + помилка в слові", "die Bescheinigng", { answers: ["die Bescheinigung"], requireArticle: true }, "almost"],
+
+      // --- довгі відповіді (речення) ---
+      ["речення з іншим порядком слів", "In Deutschland wählt man den Bundestag alle vier Jahre",
+        { answers: ["Man wählt den Bundestag in Deutschland alle vier Jahre"] }, "almost"],
+      ["речення: зовсім інший зміст", "Ich wohne seit drei Jahren in Berlin",
+        { answers: ["Man wählt den Bundestag in Deutschland alle vier Jahre"] }, "wrong"],
+      ["ключове слово відсутнє", "Man wählt den Landtag in Deutschland alle vier Jahre",
+        { answers: ["Man wählt den Bundestag in Deutschland alle vier Jahre"], keywords: ["Bundestag"] }, "wrong"],
+      ["ключове слово в іншій формі (wählt ≠ wählen)", "Man wählt den Bundestag in Deutschland alle vier Jahre",
+        { answers: ["Man wählt den Bundestag in Deutschland alle vier Jahre"], keywords: ["Bundestag", "wählen"] }, "wrong"],
+      ["ключові слова з допуском", "Man waehlt den Bundestag in Deutschland alle vier Jahre",
+        { answers: ["Man wählt den Bundestag in Deutschland alle vier Jahre"], keywords: ["Bundestag", "wählt"] }, "correct"],
+
+      // --- нестандартні запитання (не мають ламати код) ---
+      ["запитання без answers", "Berlin", {}, "wrong"],
+      ["answers як рядок, а не масив", "Berlin", { answers: "Berlin" }, "correct"],
+    ];
+
+    // Додаткові перевірки окремих функцій: [опис, функція, що повертає true/false]
+    const unitChecks = [
+      ["distance('ab','ba') = 1 (перестановка)", () => distance("ab", "ba") === 1],
+      ["distance('kitten','sitting') = 3", () => distance("kitten", "sitting") === 3],
+      ["allowedErrors(16, normal) ≥ 2", () => allowedErrors(16, "normal") >= 2],
+      ["normalize прибирає крапку і регістр", () => normalize("  Hallo Welt. ") === "hallo welt"],
+      ["diff позначає помилку у «Berlni»", () => {
+        const d = makeDiff("Berlni", "Berlin");
+        return d.some((p) => !p.ok) && d.map((p) => p.text).join("") === "Berlin";
+      }],
+      ["повідомлення про артикль містить «die»", () =>
+        check("der Bescheinigung", { answers: ["die Bescheinigung"], requireArticle: true }).message.includes("die")],
+      ["підказка з правильним написанням для «Muenchen»", () =>
+        check("Muenchen", { answers: ["München"] }).hint === "München"],
+    ];
+
+    // ---- запуск ----
+    const rows = document.getElementById("rows");
+    let passed = 0, failed = 0, n = 0;
+    const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+    function addRow(desc, expected, got, msg, ok) {
+      n++;
+      ok ? passed++ : failed++;
+      const tr = document.createElement("tr");
+      if (!ok) tr.className = "fail";
+      tr.innerHTML = `<td>${n}</td><td>${esc(desc)}</td><td>${esc(expected)}</td>
+        <td class="${ok ? "ok" : "bad"}">${ok ? "✔" : "✘"} ${esc(got)}</td><td>${esc(msg)}</td>`;
+      rows.appendChild(tr);
+    }
+
+    for (const [desc, input, question, expected] of cases) {
+      let got, msg;
+      try {
+        const r = check(input, question);
+        got = r.result; msg = r.message;
+      } catch (err) {
+        got = "ПОМИЛКА В КОДІ"; msg = err.message;
+      }
+      addRow(`${desc}: «${input}» vs ${JSON.stringify(question.answers)}`, expected, got, msg, got === expected);
+    }
+    for (const [desc, fn] of unitChecks) {
+      let ok;
+      try { ok = fn() === true; } catch (err) { ok = false; }
+      addRow(desc, "true", ok ? "true" : "false", "", ok);
+    }
+
+    const summary = document.getElementById("summary");
+    summary.textContent = failed === 0
+      ? `✔ Усі тести пройдено: ${passed} з ${n}`
+      : `✘ Не пройдено: ${failed} з ${n}`;
+    summary.className = failed === 0 ? "all-ok" : "has-fail";
+    window.testResults = { passed, failed, total: n }; // для автоматичної перевірки
+  </script>
+</body>
+</html>

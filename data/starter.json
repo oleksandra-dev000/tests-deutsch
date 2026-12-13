@@ -1,0 +1,180 @@
+{
+  "app": "tests-deutsch",
+  "version": 1,
+  "exported": "2026-12-13T00:00:00Z",
+  "questions": [
+    {
+      "id": "q_starter_mc_1",
+      "type": "mc",
+      "topic": "Leben in Deutschland / Politik",
+      "tags": ["приклад"],
+      "prompt": "Wie viele Bundesländer hat Deutschland?",
+      "options": ["14", "15", "16", "17"],
+      "correct": [2],
+      "multiple": false,
+      "explanation": "Deutschland hat 16 Bundesländer."
+    },
+    {
+      "id": "q_starter_mc_2",
+      "type": "mc",
+      "topic": "Leben in Deutschland / Politik",
+      "tags": ["приклад"],
+      "prompt": "Welche Farben hat die deutsche Flagge? (mehrere Antworten)",
+      "options": ["Schwarz", "Rot", "Gold", "Grün", "Blau"],
+      "correct": [0, 1, 2],
+      "multiple": true,
+      "explanation": "Die Flagge ist Schwarz-Rot-Gold."
+    },
+    {
+      "id": "q_starter_mc_3",
+      "type": "mc",
+      "topic": "Eisenbahn / Abkürzungen",
+      "tags": ["приклад"],
+      "prompt": "Wofür steht die Abkürzung PZB?",
+      "options": ["Permanente Zugbremse", "Punktförmige Zugbeeinflussung", "Planmäßige Zugbildung", "Primäre Zugbegleitung"],
+      "correct": [1],
+      "multiple": false,
+      "explanation": "PZB = Punktförmige Zugbeeinflussung."
+    },
+    {
+      "id": "q_starter_tf_1",
+      "type": "tf",
+      "topic": "Leben in Deutschland / Politik",
+      "tags": ["приклад"],
+      "prompt": "In Deutschland darf man mit 16 Jahren bei der Bundestagswahl wählen.",
+      "answer": false,
+      "explanation": "Für die Bundestagswahl gilt: ab 18 Jahren."
+    },
+    {
+      "id": "q_starter_tf_2",
+      "type": "tf",
+      "topic": "Eisenbahn / Abkürzungen",
+      "tags": ["приклад"],
+      "prompt": "Die Abkürzung LZB steht für Linienzugbeeinflussung.",
+      "answer": true,
+      "explanation": "LZB = Linienzugbeeinflussung."
+    },
+    {
+      "id": "q_starter_match_1",
+      "type": "match",
+      "topic": "Wortschatz / Behörde",
+      "tags": ["приклад"],
+      "prompt": "Поєднайте слово з перекладом",
+      "pairs": [
+        ["die Behörde", "установа, відомство"],
+        ["der Antrag", "заява"],
+        ["die Frist", "строк"]
+      ]
+    },
+    {
+      "id": "q_starter_match_2",
+      "type": "match",
+      "topic": "Wortschatz / Eisenbahn",
+      "tags": ["приклад"],
+      "prompt": "Поєднайте слово з перекладом",
+      "pairs": [
+        ["der Zug", "поїзд"],
+        ["das Gleis", "колія"],
+        ["die Weiche", "стрілочний перевід"],
+        ["der Bahnsteig", "платформа"],
+        ["die Bremse", "гальмо"]
+      ]
+    },
+    {
+      "id": "q_starter_open_1",
+      "type": "open",
+      "topic": "Leben in Deutschland / Politik",
+      "tags": ["приклад"],
+      "prompt": "Wie heißt die Hauptstadt von Deutschland?",
+      "answers": ["Berlin"],
+      "tolerance": "normal",
+      "requireArticle": false
+    },
+    {
+      "id": "q_starter_open_2",
+      "type": "open",
+      "topic": "Leben in Deutschland / Politik",
+      "tags": ["приклад"],
+      "prompt": "Wie heißt das Parlament der Bundesrepublik Deutschland?",
+      "answers": ["Bundestag", "der Bundestag", "Deutscher Bundestag"],
+      "tolerance": "normal",
+      "requireArticle": false
+    },
+    {
+      "id": "q_starter_open_3",
+      "type": "open",
+      "topic": "Eisenbahn / Abkürzungen",
+      "tags": ["приклад"],
+      "prompt": "Wie lautet die Abkürzung für „Linienzugbeeinflussung“?",
+      "answers": ["LZB"],
+      "tolerance": "strict",
+      "requireArticle": false
+    },
+    {
+      "id": "q_starter_vocab_1",
+      "type": "vocab",
+      "topic": "Wortschatz / Behörde",
+      "tags": ["приклад"],
+      "de": "die Bescheinigung",
+      "article": "die",
+      "plural": "die Bescheinigungen",
+      "uk": ["довідка", "посвідчення"],
+      "example": "Ich brauche eine Bescheinigung vom Arbeitgeber.",
+      "exampleUk": "Мені потрібна довідка від роботодавця."
+    },
+    {
+      "id": "q_starter_vocab_2",
+      "type": "vocab",
+      "topic": "Wortschatz / Eisenbahn",
+      "tags": ["приклад"],
+      "de": "das Gleis",
+      "article": "das",
+      "plural": "die Gleise",
+      "uk": ["колія"],
+      "example": "Der Zug fährt heute von Gleis 5 ab.",
+      "exampleUk": "Поїзд сьогодні відправляється з колії 5."
+    },
+    {
+      "id": "q_starter_vocab_3",
+      "type": "vocab",
+      "topic": "Wortschatz / Eisenbahn",
+      "tags": ["приклад"],
+      "de": "die Weiche",
+      "article": "die",
+      "plural": "die Weichen",
+      "uk": ["стрілочний перевід", "стрілка"],
+      "example": "Die Weiche steht auf Abzweig.",
+      "exampleUk": "Стрілка встановлена на відгалуження."
+    },
+    {
+      "id": "q_starter_vocab_4",
+      "type": "vocab",
+      "topic": "Wortschatz / Eisenbahn",
+      "tags": ["приклад"],
+      "de": "der Bahnübergang",
+      "article": "der",
+      "plural": "die Bahnübergänge",
+      "uk": ["залізничний переїзд"],
+      "example": "Der Bahnübergang ist geschlossen.",
+      "exampleUk": "Залізничний переїзд закритий."
+    },
+    {
+      "id": "q_starter_gap_1",
+      "type": "gap",
+      "topic": "Grammatik",
+      "tags": ["приклад"],
+      "prompt": "Ich ___ seit drei Jahren in Deutschland.",
+      "answers": ["wohne", "lebe"],
+      "tolerance": "strict"
+    },
+    {
+      "id": "q_starter_gap_2",
+      "type": "gap",
+      "topic": "Grammatik",
+      "tags": ["приклад"],
+      "prompt": "Der Zug ___ um 8 Uhr ab.",
+      "answers": ["fährt"],
+      "tolerance": "strict"
+    }
+  ]
+}
