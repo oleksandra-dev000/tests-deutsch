@@ -14,7 +14,7 @@
 // Нові файли коду додавайте в APP_FILES, нові пули й картинки — в OPTIONAL_FILES.
 // =========================================================
 
-const CACHE = "tests-v2";
+const CACHE = "tests-v6";
 
 const APP_FILES = [
   "./",
@@ -30,6 +30,9 @@ const APP_FILES = [
   "./js/stats.js",
   "./js/storage.js",
   "./js/ui.js",
+  "./js/dict.js",
+  "./js/translate.js",
+  "./data/dict.json",
   "./icons/icon.svg",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -48,6 +51,8 @@ const OPTIONAL_FILES = [
   "./data/pools/betriebsdienst-befehle.json",
   "./data/pools/betriebsdienst-gegengleis-sperrfahrt.json",
   "./data/pools/betriebsdienst-fahren-auf-sicht-zmba.json",
+  "./data/pools/betriebsdienst-etcs.json",
+  "./data/pools/betriebsdienst-begriffe.json",
   // Картинки до запитань
   "./data/pools/img/bue-bue-tafel.svg",
   "./data/pools/img/bue-einschaltstrecke.svg",

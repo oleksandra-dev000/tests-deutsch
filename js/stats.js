@@ -21,7 +21,7 @@ export function wrongCount(p) {
   return Math.max(0, (p.attempts || 0) - (p.correct || 0) - (p.almostCorrect || 0));
 }
 
-/** Скільки разів відповіла правильно (разом з «майже») */
+/** Скільки разів відповіли правильно (разом з «майже») */
 export function goodCount(p) {
   if (!p) return 0;
   return (p.correct || 0) + (p.almostCorrect || 0);
@@ -225,7 +225,7 @@ export async function renderStats(container, { onTrain } = {}) {
 
     <div class="card">
       <h2>Активність за 30 днів</h2>
-      <p class="muted small">Скільки відповідей давала кожного дня. Наведіть або натисніть на стовпчик.</p>
+      <p class="muted small">Скільки відповідей було кожного дня. Наведіть або натисніть на стовпчик.</p>
       <div class="chart" id="activity-chart"></div>
       <details class="chart-table">
         <summary class="small">Показати таблицею</summary>

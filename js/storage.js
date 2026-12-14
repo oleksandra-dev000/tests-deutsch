@@ -128,14 +128,53 @@ export function countQuestions() {
   return withStores(STORE_QUESTIONS, "readonly", (s) => s[STORE_QUESTIONS].count());
 }
 
+/**
+ * Приводить запитання з версії 1 до формату версії 2. Дату updated не змінює.
+ *  • тегів більше немає: тег «перевірити» → позначка needsCheck, решта тегів відкидається;
+ *  • переклад слова тепер у полі ru (було uk), переклад прикладу — exampleRu (було exampleUk).
+ */
+export function normalizeQuestion(q) {
+  if (!q || !("tags" in q || "uk" in q || "exampleUk" in q)) return q;
+  const copy = { ...q };
+  if ("tags" in copy) {
+    if (Array.isArray(copy.tags) && copy.tags.includes("перевірити")) copy.needsCheck = true;
+    delete copy.tags;
+  }
+  if ("uk" in copy) {
+    if (copy.ru === undefined) copy.ru = copy.uk;
+    delete copy.uk;
+  }
+  if ("exampleUk" in copy) {
+    if (copy.exampleRu === undefined) copy.exampleRu = copy.exampleUk;
+    delete copy.exampleUk;
+  }
+  return copy;
+}
+
+/**
+ * Один раз при запуску: переводить уже збережені запитання у формат версії 2.
+ * Повертає кількість змінених.
+ */
+export async function migrateStoredQuestions() {
+  const all = await getAllQuestions();
+  const changed = [];
+  for (const q of all) {
+    const n = normalizeQuestion(q);
+    if (n !== q) changed.push(n);
+  }
+  if (changed.length) {
+    await withStores(STORE_QUESTIONS, "readwrite", (s) => { for (const q of changed) s[STORE_QUESTIONS].put(q); });
+  }
+  return changed.length;
+}
+
 /** Заповнює службові поля (id, дати) перед збереженням */
 function prepareQuestion(q) {
   const now = new Date().toISOString();
   return {
-    ...q,
+    ...normalizeQuestion(q),
     id: q.id || newId(),
     topic: q.topic || "",
-    tags: Array.isArray(q.tags) ? q.tags : [],
     created: q.created || now,
     updated: now,
   };
@@ -223,13 +262,40 @@ export function getAllSessions() {
 // Видалення всього
 // ---------------------------------------------------------
 
-/** Видаляє ВСІ запитання, прогрес і сесії */
+/** Видаляє ВСІ запитання, прогрес, сесії і власні переклади слів */
 export function clearAll() {
+  setUserDict({});
   return withStores([STORE_QUESTIONS, STORE_PROGRESS, STORE_SESSIONS], "readwrite", (s) => {
     s[STORE_QUESTIONS].clear();
     s[STORE_PROGRESS].clear();
     s[STORE_SESSIONS].clear();
   });
+}
+
+// ---------------------------------------------------------
+// Власні переклади слів (віконце перекладу, translate.js)
+// ---------------------------------------------------------
+
+const USER_DICT_KEY = "tests-dict-user";
+
+/** Власні переклади: { "das Gleis": { de, ru, forms: [...] }, ... } */
+export function getUserDict() {
+  try {
+    const data = JSON.parse(localStorage.getItem(USER_DICT_KEY) || "{}");
+    return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Зберігає власні переклади (повністю замінює) */
+export function setUserDict(dict) {
+  localStorage.setItem(USER_DICT_KEY, JSON.stringify(dict || {}));
+}
+
+/** Перевіряє запис власного перекладу з файлу */
+function validUserEntry(e) {
+  return e && typeof e.de === "string" && typeof e.ru === "string" && Array.isArray(e.forms);
 }
 
 // ---------------------------------------------------------
@@ -281,12 +347,13 @@ export async function exportData({ includeProgress = true } = {}) {
   if (includeProgress) {
     data.progress = await getAllProgress();
     data.sessions = await getAllSessions();
+    data.userDict = getUserDict(); // власні переклади слів
   }
   return data;
 }
 
 /** Відомі типи запитань — інші записи з файлу пропускаємо */
-const KNOWN_TYPES = ["mc", "tf", "match", "open", "gap", "vocab", "card"];
+const KNOWN_TYPES = ["mc", "tf", "match", "open", "gap", "vocab", "card", "defgap"];
 
 /** Дістає з файлу лише придатні записи (решту тихо відкидає) */
 function cleanImport(data) {
@@ -294,9 +361,12 @@ function cleanImport(data) {
     throw new Error("Файл не схожий на резервну копію Tests (немає списку запитань).");
   }
   return {
-    questions: data.questions.filter((q) => q && typeof q.id === "string" && KNOWN_TYPES.includes(q.type)),
+    questions: data.questions.filter((q) => q && typeof q.id === "string" && KNOWN_TYPES.includes(q.type)).map(normalizeQuestion),
     progress: Array.isArray(data.progress) ? data.progress.filter((p) => p && typeof p.questionId === "string") : [],
     sessions: Array.isArray(data.sessions) ? data.sessions.filter((s) => s && s.date) : [],
+    userDict: data.userDict && typeof data.userDict === "object"
+      ? Object.fromEntries(Object.entries(data.userDict).filter(([, e]) => validUserEntry(e)))
+      : {},
     skipped: data.questions.length - data.questions.filter((q) => q && typeof q.id === "string" && KNOWN_TYPES.includes(q.type)).length,
   };
 }
@@ -326,6 +396,7 @@ export async function analyzeImport(data) {
     skipped: clean.skipped,
     progress: clean.progress.length,
     sessions: clean.sessions.length,
+    userDict: Object.keys(clean.userDict).length,
     existingTotal: existing.size,
     exported: data.exported || null,
     title: data.title || null,
@@ -351,6 +422,8 @@ export async function importData(data, mode = "merge") {
   const questions = clean.questions.filter((q) => !oldQuestions.has(q.id) || isNewer(q, oldQuestions.get(q.id), "updated"));
   const progress = clean.progress.filter((p) => !oldProgress.has(p.questionId) || isNewer(p, oldProgress.get(p.questionId), "lastSeen"));
   const sessions = clean.sessions.filter((s) => !oldSessionDates.has(s.date));
+  // Власні переклади: при «додати» — переклади з файлу доповнюють / замінюють наявні
+  if (Object.keys(clean.userDict).length) setUserDict({ ...getUserDict(), ...clean.userDict });
 
   await withStores([STORE_QUESTIONS, STORE_PROGRESS, STORE_SESSIONS], "readwrite", (s) => {
     for (const q of questions) s[STORE_QUESTIONS].put(q); // put = записати або замінити за id
@@ -370,6 +443,26 @@ export async function loadStarter() {
   if (!response.ok) throw new Error("Не вдалося завантажити файл прикладів.");
   const data = await response.json();
   return importData(data, "merge");
+}
+
+/**
+ * Версія 2: оновлює вже завантажені приклади (переклади тепер російською).
+ * Замінює лише ті приклади, які користувач НЕ редагував (created = updated)
+ * і для яких у файлі є новіша версія. Повертає кількість оновлених.
+ */
+export async function refreshStarterExamples() {
+  const stored = (await getAllQuestions()).filter((q) => q.id.startsWith("q_starter_"));
+  if (!stored.length) return 0;
+  const response = await fetch("./data/starter.json");
+  if (!response.ok) return 0;
+  const fresh = new Map(((await response.json()).questions || []).map((q) => [q.id, q]));
+  const toPut = stored
+    .filter((q) => q.created === q.updated && fresh.has(q.id) && (fresh.get(q.id).updated || "") > (q.updated || ""))
+    .map((q) => normalizeQuestion({ ...fresh.get(q.id), created: fresh.get(q.id).updated }));
+  if (toPut.length) {
+    await withStores(STORE_QUESTIONS, "readwrite", (st) => { for (const q of toPut) st[STORE_QUESTIONS].put(q); });
+  }
+  return toPut.length;
 }
 
 // ---------------------------------------------------------

@@ -91,7 +91,7 @@ export async function doExport(includeProgress = true, share = false) {
     try {
       await navigator.share({ files: [file], title: name });
     } catch (err) {
-      if (err.name === "AbortError") return false; // користувачка закрила меню
+      if (err.name === "AbortError") return false; // меню закрили
       throw err;
     }
   } else {
@@ -303,6 +303,7 @@ function showImportPreview(box) {
         <li>Запитань у файлі: <strong>${info.questions}</strong></li>
         <li>нових: ${info.added} · новіших за ваші: ${info.updated} · уже є (без змін): ${info.same}</li>
         ${info.progress || info.sessions ? `<li>Прогрес: ${info.progress} запитань · сесій в історії: ${info.sessions}</li>` : `<li class="muted">Прогресу в файлі немає (лише запитання)</li>`}
+        ${info.userDict ? `<li>Власні переклади слів: ${info.userDict}</li>` : ""}
         ${info.skipped ? `<li class="warn-text">Пропущено пошкоджених записів: ${info.skipped}</li>` : ""}
       </ul>
       <div class="btn-row">

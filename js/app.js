@@ -15,6 +15,7 @@ import { renderEditor } from "./editor.js";
 import { dueQuestions, mistakeQuestions } from "./srs.js";
 import { renderStats } from "./stats.js";
 import { renderSettings, backupReminder, backupBannerHtml, wireBackupBanner } from "./settings.js";
+import { initTranslate, MY_DICT_TOPIC } from "./translate.js";
 
 // Екрани, на які можна перейти з нижнього меню
 const TAB_SCREENS = ["learn", "questions", "progress", "settings"];
@@ -83,7 +84,8 @@ async function loadData() {
 
 /** Поточні фільтри (зберігаються в налаштуваннях, щоб не вибирати щоразу) */
 function getFilters() {
-  return { topic: "", tag: "", count: 20, ...(storage.getSettings().learnFilters || {}) };
+  const saved = storage.getSettings().learnFilters || {};
+  return { topic: saved.topic || "", count: saved.count ?? 20 };
 }
 
 function setFilters(changes) {
@@ -91,12 +93,11 @@ function setFilters(changes) {
 }
 
 /**
- * Залишає лише запитання вибраної теми і тегу.
+ * Залишає лише запитання вибраної теми.
  * Тема "group:Betriebsdienst" = усі теми, що починаються з "Betriebsdienst / ".
  */
 function applyFilters(questions, f) {
-  return questions.filter((q) => topicMatches(q.topic || "", f.topic)
-    && (!f.tag || (q.tags || []).includes(f.tag)));
+  return questions.filter((q) => topicMatches(q.topic || "", f.topic));
 }
 
 function topicMatches(topic, filter) {
@@ -135,18 +136,17 @@ async function renderLearn() {
   const settings = storage.getSettings();
   const f = getFilters();
   const topics = [...new Set(all.map((q) => q.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
-  const tags = [...new Set(all.flatMap((q) => q.tags || []))].sort((a, b) => a.localeCompare(b, "de"));
   // якщо вибрана тема/тег зникли з бази — скидаємо
   const groups = topicGroups(topics);
   const topicExists = f.topic.startsWith("group:") ? groups.includes(f.topic.slice(6)) : topics.includes(f.topic);
   if (f.topic && !topicExists) { f.topic = ""; setFilters({ topic: "" }); }
-  if (f.tag && !tags.includes(f.tag)) { f.tag = ""; setFilters({ tag: "" }); }
 
   const filtered = applyFilters(all, f);
   const due = dueQuestions(filtered, byId).length;
   const mistakes = mistakeQuestions(filtered, byId).length;
-  const isFiltered = !!(f.topic || f.tag);
-  const filterSummary = [f.topic ? f.topic.replace(/^group:/, "") + (f.topic.startsWith("group:") ? " (усе)" : "") : "усі теми", f.tag ? `#${f.tag}` : "", f.count ? `по ${f.count}` : "усі питання"]
+  const myWords = all.filter(isMyWord).length;
+  const isFiltered = !!f.topic;
+  const filterSummary = [f.topic ? f.topic.replace(/^group:/, "") + (f.topic.startsWith("group:") ? " (усе)" : "") : "усі теми", f.count ? `по ${f.count}` : "усі питання"]
     .filter(Boolean).join(" · ");
 
   const modes = [
@@ -155,8 +155,10 @@ async function renderLearn() {
     ["write", "✍️", "Письмово"],
     ["vocab", "🔤", "Слова"],
     ["card", "🗂", "Розгорнуті"],
+    ["defgap", "🧩", "Визначення"],
     ["mixed", "🔀", "Змішаний"],
     ["mistakes", "❗", `Лише помилки${mistakes ? ` (${mistakes})` : ""}`],
+    ["mydict", "⭐", `Мій словник${myWords ? ` (${myWords})` : ""}`],
   ];
 
   // Нагадування про резервну копію (якщо давно не було)
@@ -184,13 +186,6 @@ async function renderLearn() {
             ${groups.length ? `<optgroup label="Групи тем">${groups.map((g) => `<option value="group:${escapeHtml(g)}" ${"group:" + g === f.topic ? "selected" : ""}>${escapeHtml(g)} — усе</option>`).join("")}</optgroup><optgroup label="Теми">` : ""}
             ${topics.map((t) => `<option value="${escapeHtml(t)}" ${t === f.topic ? "selected" : ""}>${escapeHtml(t)}</option>`).join("")}
             ${groups.length ? "</optgroup>" : ""}
-          </select>
-        </div>
-        <div class="field">
-          <label for="lf-tag">Тег</label>
-          <select id="lf-tag" ${tags.length ? "" : "disabled"}>
-            <option value="">${tags.length ? "Усі теги" : "Тегів ще немає"}</option>
-            ${tags.map((t) => `<option value="${escapeHtml(t)}" ${t === f.tag ? "selected" : ""}>${escapeHtml(t)}</option>`).join("")}
           </select>
         </div>
       </div>
@@ -222,7 +217,6 @@ async function renderLearn() {
 
   // Зміна фільтрів — зберегти й перемалювати екран (оновляться лічильники)
   box.querySelector("#lf-topic").addEventListener("change", (e) => { setFilters({ topic: e.target.value }); renderLearn(); });
-  box.querySelector("#lf-tag").addEventListener("change", (e) => { setFilters({ tag: e.target.value }); renderLearn(); });
   box.querySelectorAll('input[name="lf-count"]').forEach((r) => {
     r.addEventListener("change", () => { setFilters({ count: Number(r.value) }); renderLearn(); });
   });
@@ -232,6 +226,10 @@ async function renderLearn() {
 async function onModeClick(mode) {
   if (mode === "vocab") {
     showVocabModes();
+    return;
+  }
+  if (mode === "mydict") {
+    showMyDict();
     return;
   }
   startMode(mode);
@@ -321,6 +319,87 @@ async function showVocabModes() {
     b.addEventListener("click", () => startMode("vocab", b.dataset.vmode));
   });
   wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// ---------------------------------------------------------
+// «Мій словник» — слова, позначені ⭐ у віконці перекладу
+// ---------------------------------------------------------
+
+/** Чи це слово з «Мого словника» */
+function isMyWord(q) {
+  return q.type === "vocab" && q.topic === MY_DICT_TOPIC;
+}
+
+/** Показує (або ховає) панель «Мій словник»: список слів і режими тренування */
+async function showMyDict(keepOpen = false) {
+  const old = document.getElementById("my-dict");
+  if (old && !keepOpen) { old.remove(); return; }
+
+  const all = await storage.getAllQuestions();
+  const mine = all.filter(isMyWord).sort((a, b) => a.de.localeCompare(b.de, "de"));
+  const allVocab = all.filter((q) => q.type === "vocab").length;
+
+  const wrap = old || document.createElement("div");
+  wrap.className = "vocab-modes";
+  wrap.id = "my-dict";
+  if (!mine.length) {
+    wrap.innerHTML = `
+      <h3>⭐ Мій словник</h3>
+      <p class="small">Тут поки порожньо. Під час вправ натисніть на будь-яке німецьке слово —
+        з'явиться переклад і кнопка <strong>«⭐ До мого словника»</strong>.</p>
+      <p class="muted small">Щоб перекласти слово у варіантах відповіді, спершу ввімкніть режим перекладу — кнопка 🔤 над вправою.</p>`;
+  } else {
+    // Скільки слів підходить для кожного режиму (вибір — якщо загалом слів ≥ 3)
+    const counts = Object.fromEntries(Object.keys(VOCAB_MODES).map((k) =>
+      [k, k === "vocab-choice" ? (allVocab >= 3 ? mine.length : 0) : countVocabKind(mine, k)]));
+    wrap.innerHTML = `
+      <h3>⭐ Мій словник <span class="badge">${mine.length}</span></h3>
+      <button class="btn btn-block btn-primary" type="button" data-my="mixed">🔀 Змішано <span class="badge">${mine.length}</span></button>
+      ${Object.entries(VOCAB_MODES).map(([kind, label]) => `
+        <button class="btn btn-block" type="button" data-my="${kind}" ${counts[kind] ? "" : "disabled"}>
+          ${escapeHtml(label)} <span class="badge">${counts[kind]}</span>
+        </button>`).join("")}
+      <details class="my-dict-list" style="margin-top:12px">
+        <summary>Переглянути слова</summary>
+        <ul class="plain-list">
+          ${mine.map((q) => `
+            <li class="my-word">
+              <span><strong lang="de">${escapeHtml(q.de)}</strong> — <span lang="ru">${escapeHtml((q.ru || []).join(", "))}</span></span>
+              <button class="icon-btn" type="button" data-del="${escapeHtml(q.id)}" aria-label="Видалити ${escapeHtml(q.de)}" title="Видалити">🗑</button>
+            </li>`).join("")}
+        </ul>
+      </details>`;
+    wrap.querySelectorAll("[data-my]").forEach((b) => b.addEventListener("click", () => startMyDict(b.dataset.my)));
+    wrap.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+      const q = mine.find((x) => x.id === b.dataset.del);
+      if (!confirm(`Видалити «${q.de}» з мого словника? Прогрес цього слова теж зникне.`)) return;
+      await storage.deleteQuestion(q.id);
+      toast("Слово видалено");
+      await renderLearn();
+      await showMyDict();
+      document.querySelector("#my-dict .my-dict-list")?.setAttribute("open", "");
+    }));
+  }
+  if (!old) {
+    document.getElementById("vocab-modes")?.remove();
+    document.querySelector('#learn-content [data-mode="exam"]').after(wrap);
+    wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+/** Тренування слів «Мого словника» у вибраному режимі */
+async function startMyDict(vocabMode) {
+  const all = await storage.getAllQuestions();
+  // Лише слова, для яких цей режим можливий (напр. «Артикль» — тільки іменники з артиклем)
+  const mine = all.filter(isMyWord)
+    .filter((q) => vocabMode === "mixed" || vocabMode === "vocab-choice" || countVocabKind([q], vocabMode) > 0);
+  const items = buildItems({
+    questions: mine, allQuestions: all, mode: "vocab", vocabMode,
+    limit: getFilters().count, shuffleOrder: true,
+  });
+  if (!items.length) { toast("У моєму словнику ще немає слів"); return; }
+  showScreen("exercise");
+  startSession({ items, allQuestions: all, mode: "mydict", onExit: () => showScreen("learn") });
 }
 
 // ---------------------------------------------------------
@@ -455,6 +534,15 @@ async function init() {
 
   // Просимо браузер не видаляти дані (результат не важливий для роботи)
   storage.requestPersistentStorage();
+  initTranslate();
+
+  // Версія 2: перевести вже збережені запитання в новий формат (без тегів, переклад у полі ru)
+  try {
+    await storage.migrateStoredQuestions();
+    await storage.refreshStarterExamples();
+  } catch (err) {
+    console.error("Не вдалося оновити формат запитань:", err);
+  }
 
   // Нижнє меню
   document.querySelectorAll(".nav-btn").forEach((btn) => {

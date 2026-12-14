@@ -28,23 +28,19 @@ export function toast(message, ms = 2500) {
   toastTimer = setTimeout(() => { box.hidden = true; }, ms);
 }
 
-/** Німецькі літери для кнопок над полями введення */
-export const SPECIAL_CHARS = ["ä", "ö", "ü", "ß", "Ä", "Ö", "Ü"];
-
-/** HTML панелі кнопок ä ö ü ß */
-export function charPanelHtml() {
-  return `<div class="char-panel" aria-label="Німецькі літери">
-    ${SPECIAL_CHARS.map((c) => `<button type="button" class="char-btn" data-char="${c}" tabindex="-1">${c}</button>`).join("")}
-  </div>`;
+/**
+ * Чи позначене запитання як «відповідь варто перевірити».
+ * Старі дані (версія 1) мали для цього тег «перевірити» — теж враховуємо.
+ */
+export function needsCheck(q) {
+  return !!(q && (q.needsCheck || (Array.isArray(q.tags) && q.tags.includes("перевірити"))));
 }
 
-/** Вставляє текст у поле в місце курсора (замість виділеного, якщо є) */
-export function insertAtCursor(input, text) {
-  const start = input.selectionStart ?? input.value.length;
-  const end = input.selectionEnd ?? input.value.length;
-  input.setRangeText(text, start, end, "end");
-  input.focus();
-  input.dispatchEvent(new Event("input", { bubbles: true }));
+/** HTML-значок «⚠ перевірити» для показу біля відповіді */
+export function needsCheckHtml(q) {
+  return needsCheck(q)
+    ? `<div class="check-note">⚠ Цю відповідь варто перевірити за джерелом — вона може бути неточною.</div>`
+    : "";
 }
 
 /** Українські назви типів вправ */
@@ -56,7 +52,31 @@ export const TYPE_NAMES = {
   vocab: "Слово",
   gap: "Пропуск",
   card: "Розгорнута",
+  defgap: "Визначення",
 };
+
+/**
+ * Визначення з пропусками: пропущені слова в тексті позначені {фігурними дужками}.
+ * Повертає { parts: [текст, текст, …], gaps: [слово, …] } — parts на 1 довший за gaps.
+ */
+export function parseDefgap(text) {
+  const parts = [];
+  const gaps = [];
+  let last = 0;
+  for (const m of String(text || "").matchAll(/\{([^{}]+)\}/g)) {
+    parts.push(String(text).slice(last, m.index));
+    gaps.push(m[1].trim());
+    last = m.index + m[0].length;
+  }
+  parts.push(String(text || "").slice(last));
+  return { parts, gaps };
+}
+
+/** Текст визначення: з пропусками «___» або з уставленими словами */
+export function defgapText(q, filled = false) {
+  const { parts, gaps } = parseDefgap(q.prompt);
+  return parts.map((p, i) => p + (i < gaps.length ? (filled ? gaps[i] : "___") : "")).join("");
+}
 
 /** HTML картинки запитання (або порожньо). Натискання — збільшити на весь екран. */
 export function imageHtml(q) {
@@ -96,11 +116,14 @@ export function fileToDataUrl(file, maxSide = 1200) {
   });
 }
 
+/** Переклад слова (російською) одним рядком: «учреждение, ведомство» */
+export function ruText(q) {
+  return Array.isArray(q.ru) ? q.ru.join(", ") : String(q.ru || "");
+}
+
 /** Короткий текст запитання для списків (для vocab — саме слово) */
 export function questionTitle(q) {
-  if (q.type === "vocab") {
-    const uk = Array.isArray(q.uk) ? q.uk.join(", ") : q.uk;
-    return `${q.de} — ${uk}`;
-  }
+  if (q.type === "vocab") return `${q.de} — ${ruText(q)}`;
+  if (q.type === "defgap") return `${q.term || "Визначення"}: ${defgapText(q)}`;
   return q.prompt || "(без тексту)";
 }

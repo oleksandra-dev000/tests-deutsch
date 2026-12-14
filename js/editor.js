@@ -9,7 +9,7 @@
 // =========================================================
 
 import * as storage from "./storage.js";
-import { escapeHtml, toast, TYPE_NAMES, questionTitle, charPanelHtml, insertAtCursor, fileToDataUrl } from "./ui.js";
+import { escapeHtml, toast, TYPE_NAMES, questionTitle, fileToDataUrl, needsCheck } from "./ui.js";
 
 const ARTICLES = ["der", "die", "das"];
 const MATCH_DEFAULT_PROMPT = "Поєднайте слово з перекладом";
@@ -36,25 +36,6 @@ function topicsOf(questions) {
 /** <datalist> з темами — браузер сам показує підказки під полем */
 function topicDatalist(topics) {
   return `<datalist id="topics-list">${topics.map((t) => `<option value="${v(t)}">`).join("")}</datalist>`;
-}
-
-/** Підключає кнопки ä ö ü ß: вставляють у поле, яке було в фокусі останнім */
-function wireCharPanel(root) {
-  let lastField = null;
-  const remember = (e) => {
-    if (e.target.matches && e.target.matches("input[type=text], input:not([type]), textarea")) lastField = e.target;
-  };
-  // запам'ятовуємо поле і при фокусі, і при натисканні, і при введенні тексту
-  root.addEventListener("focusin", remember);
-  root.addEventListener("click", remember);
-  root.addEventListener("input", remember);
-  root.querySelectorAll(".char-btn").forEach((b) => {
-    b.addEventListener("mousedown", (e) => e.preventDefault()); // не забирати фокус з поля
-    b.addEventListener("click", () => {
-      if (!lastField) { toast("Спершу натисніть на поле, куди вставити літеру"); return; }
-      insertAtCursor(lastField, b.dataset.char);
-    });
-  });
 }
 
 // =========================================================
@@ -94,6 +75,7 @@ async function showList() {
           <select id="q-filter-type">
             <option value="">Усі типи</option>
             ${Object.entries(TYPE_NAMES).map(([k, name]) => `<option value="${k}" ${k === listState.type ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}
+            <option value="__check" ${listState.type === "__check" ? "selected" : ""}>⚠ Варто перевірити</option>
           </select>
         </div>
       </div>
@@ -109,7 +91,7 @@ async function showList() {
     const f = listState.search.trim().toLocaleLowerCase("de");
     const shown = questions.filter((q) =>
       (!listState.topic || q.topic === listState.topic)
-      && (!listState.type || q.type === listState.type)
+      && (!listState.type || q.type === listState.type || (listState.type === "__check" && needsCheck(q)))
       && (!f || JSON.stringify(q).toLocaleLowerCase("de").includes(f)));
     count.textContent = questions.length
       ? `Показано: ${shown.length} з ${questions.length}`
@@ -118,7 +100,7 @@ async function showList() {
       <li class="q-item">
         <span class="q-type">${escapeHtml(TYPE_NAMES[q.type] || q.type)}</span>
         <span class="q-text">
-          <span lang="de">${q.image ? "🖼 " : ""}${escapeHtml(questionTitle(q))}</span>
+          <span lang="de">${needsCheck(q) ? '<span title="Відповідь варто перевірити">⚠ </span>' : ""}${q.image ? "🖼 " : ""}${escapeHtml(questionTitle(q))}</span>
           <span class="q-topic">${escapeHtml(q.topic || "без теми")}</span>
           <span class="q-actions">
             <button class="btn btn-small" type="button" data-act="edit" data-id="${v(q.id)}">✏️ Змінити</button>
@@ -188,8 +170,6 @@ async function showForm(q, { isCopy = false } = {}) {
         </select>
       </div>
 
-      <div class="char-sticky">${charPanelHtml()}</div>
-
       <div id="f-specific"></div>
 
       <div class="field">
@@ -197,10 +177,10 @@ async function showForm(q, { isCopy = false } = {}) {
         <input type="text" id="f-topic" list="topics-list" value="${v(draft.topic)}" placeholder="напр. Eisenbahn / Signale" autocomplete="off">
         ${topicDatalist(topics)}
       </div>
-      <div class="field">
-        <label for="f-tags">Теги <span class="muted small">(через кому, необов'язково)</span></label>
-        <input type="text" id="f-tags" value="${v((draft.tags || []).join(", "))}" placeholder="B1, важливе">
-      </div>
+      <label class="check-line">
+        <input type="checkbox" id="f-needs-check" ${needsCheck(draft) ? "checked" : ""}>
+        <span>⚠ Відповідь варто перевірити <span class="muted small" style="font-weight:400">(покажеться попередження)</span></span>
+      </label>
       <div class="field">
         <label for="f-expl">Пояснення <span class="muted small">(показується після відповіді)</span></label>
         <textarea id="f-expl" rows="3" lang="de">${escapeHtml(draft.explanation || "")}</textarea>
@@ -235,7 +215,6 @@ async function showForm(q, { isCopy = false } = {}) {
 
   specific.innerHTML = specificHtml(draft);
   wireSpecific(specific, draft.type);
-  wireCharPanel(form);
 
   // Зміна типу: зберігаємо вже введене (запитання, пояснення) і перемальовуємо частину форми
   typeSelect.addEventListener("change", () => {
@@ -278,12 +257,12 @@ async function showForm(q, { isCopy = false } = {}) {
       ...collectSpecific(specific, type),
       type,
       topic: form.querySelector("#f-topic").value.trim(),
-      tags: splitList(form.querySelector("#f-tags").value),
+      needsCheck: form.querySelector("#f-needs-check").checked,
       explanation: form.querySelector("#f-expl").value.trim(),
       source: form.querySelector("#f-source").value.trim(),
       image,
     };
-    for (const f of ["explanation", "source", "image"]) if (!question[f]) delete question[f];
+    for (const f of ["explanation", "source", "image", "needsCheck"]) if (!question[f]) delete question[f];
     removeOtherTypeFields(question);
 
     const errors = validate(question);
@@ -324,11 +303,13 @@ function removeOtherTypeFields(q) {
     match: ["prompt", "pairs"],
     open: ["prompt", "answers", "tolerance", "requireArticle", "keywords"],
     gap: ["prompt", "answers", "tolerance"],
-    vocab: ["de", "article", "plural", "uk", "example", "exampleUk", "alt", "tolerance"],
+    vocab: ["de", "article", "plural", "ru", "example", "exampleRu", "alt", "tolerance"],
     card: ["prompt", "modelAnswer"],
+    defgap: ["term", "prompt", "distractors"],
   }[q.type] || [];
   const all = ["prompt", "options", "correct", "multiple", "answer", "proposedAnswer", "pairs", "answers",
-    "tolerance", "requireArticle", "keywords", "de", "article", "plural", "uk", "example", "exampleUk", "alt", "modelAnswer"];
+    "tolerance", "requireArticle", "keywords", "de", "article", "plural", "ru", "example", "exampleRu", "alt", "modelAnswer",
+    "term", "distractors"];
   for (const f of all) if (!keep.includes(f)) delete q[f];
 }
 
@@ -437,6 +418,20 @@ function specificHtml(d) {
             <input type="text" id="f-keywords" value="${v((d.keywords || []).join(", "))}" lang="de">
           </div>`);
     }
+    case "defgap":
+      return `<div class="field">
+          <label for="f-term">Термін</label>
+          <input type="text" id="f-term" value="${v(d.term)}" lang="de" placeholder="Sperrfahrten" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="f-prompt">Визначення</label>
+          <textarea id="f-prompt" rows="5" lang="de" placeholder="Sperrfahrten sind {Züge} oder {Kleinwagenfahrten}, die in ein {Gleis} der freien Strecke eingelassen werden, das {gesperrt} ist.">${escapeHtml(d.prompt || "")}</textarea>
+          <p class="muted small">Слова, які треба вставити, візьміть у фігурні дужки: <code>{Gleis}</code></p>
+        </div>
+        <div class="field">
+          <label for="f-distractors">Зайві слова-«пастки» <span class="muted small">(через кому, необов'язково)</span></label>
+          <input type="text" id="f-distractors" value="${v((d.distractors || []).join(", "))}" lang="de" placeholder="Rangierfahrten, geräumt">
+        </div>`;
     case "card":
       return promptField("Запитання", d.prompt, "", 3)
         + `<div class="field">
@@ -462,16 +457,16 @@ function specificHtml(d) {
           </div>
         </div>
         <div class="field">
-          <label for="f-uk">Переклад українською <span class="muted small">(кілька — через кому)</span></label>
-          <input type="text" id="f-uk" value="${v((Array.isArray(d.uk) ? d.uk : [d.uk || ""]).filter(Boolean).join(", "))}">
+          <label for="f-ru">Переклад російською <span class="muted small">(кілька — через кому)</span></label>
+          <input type="text" id="f-ru" lang="ru" value="${v((Array.isArray(d.ru) ? d.ru : [d.ru || ""]).filter(Boolean).join(", "))}">
         </div>
         <div class="field">
           <label for="f-example">Приклад речення</label>
           <input type="text" id="f-example" value="${v(d.example)}" lang="de">
         </div>
         <div class="field">
-          <label for="f-example-uk">Переклад прикладу</label>
-          <input type="text" id="f-example-uk" value="${v(d.exampleUk)}">
+          <label for="f-example-ru">Переклад прикладу (російською)</label>
+          <input type="text" id="f-example-ru" lang="ru" value="${v(d.exampleRu)}">
         </div>
         <div class="field">
           <label for="f-alt">Інші прийнятні написання <span class="muted small">(через кому, необов'язково)</span></label>
@@ -545,6 +540,10 @@ function collectSpecific(root, type) {
       const kw = splitList(val("#f-keywords"));
       if (kw.length) out.keywords = kw;
     }
+  } else if (type === "defgap") {
+    out.term = val("#f-term");
+    out.distractors = splitList(val("#f-distractors"));
+    if (!out.distractors.length) delete out.distractors;
   } else if (type === "card") {
     out.modelAnswer = (root.querySelector("#f-model")?.value ?? "").trim();
   } else if (type === "vocab") {
@@ -561,12 +560,12 @@ function collectSpecific(root, type) {
     out.de = de;
     out.article = article;
     out.plural = val("#f-plural");
-    out.uk = splitList(val("#f-uk"));
+    out.ru = splitList(val("#f-ru"));
     out.example = val("#f-example");
-    out.exampleUk = val("#f-example-uk");
+    out.exampleRu = val("#f-example-ru");
     const alt = splitList(val("#f-alt"));
     if (alt.length) out.alt = alt;
-    for (const f of ["article", "plural", "example", "exampleUk"]) if (!out[f]) delete out[f];
+    for (const f of ["article", "plural", "example", "exampleRu"]) if (!out[f]) delete out[f];
   }
   return out;
 }
@@ -598,13 +597,18 @@ export function validate(q) {
       else if (!/_{2,}/.test(q.prompt)) e.push("Позначте місце пропуску в реченні: ___");
       if (!(q.answers || []).length) e.push("Додайте хоча б одну правильну відповідь.");
       break;
+    case "defgap":
+      if (!q.term) e.push("Напишіть термін.");
+      if (!q.prompt) e.push("Напишіть визначення.");
+      else if (!/\{[^{}]+\}/.test(q.prompt)) e.push("Позначте хоча б одне пропущене слово фігурними дужками: {Gleis}");
+      break;
     case "card":
       if (!q.prompt) e.push("Напишіть запитання.");
       if (!q.modelAnswer) e.push("Напишіть еталонну відповідь.");
       break;
     case "vocab":
       if (!q.de) e.push("Напишіть слово німецькою.");
-      if (!(q.uk || []).length) e.push("Напишіть переклад.");
+      if (!(q.ru || []).length) e.push("Напишіть переклад.");
       break;
     default:
       e.push("Невідомий тип вправи.");
@@ -618,8 +622,8 @@ export function validate(q) {
 
 /**
  * Розбирає рядки формату:
- *   die Behörde; установа, відомство
- *   die Behörde; установа; die Behörden; Ich gehe zur Behörde.; Я йду в установу.
+ *   die Behörde; учреждение, ведомство
+ *   die Behörde; учреждение; die Behörden; Ich gehe zur Behörde.; Я иду в учреждение.
  * (3–5 частини — множина, приклад, переклад прикладу — необов'язкові)
  * Повертає [{ line, question?, error? }]
  */
@@ -636,11 +640,11 @@ export function parseVocabLines(text, existing = []) {
       }
       const de = parts[0].replace(/\s+/g, " ");
       const first = de.split(" ")[0].toLowerCase();
-      const q = { type: "vocab", de, uk: splitList(parts[1]) };
+      const q = { type: "vocab", de, ru: splitList(parts[1]) };
       if (ARTICLES.includes(first) && de.includes(" ")) q.article = first;
       if (parts[2]) q.plural = parts[2];
       if (parts[3]) q.example = parts[3];
-      if (parts[4]) q.exampleUk = parts[4];
+      if (parts[4]) q.exampleRu = parts[4];
       const key = de.toLocaleLowerCase("de");
       if (known.has(key)) return { line, question: q, duplicate: "вже є в базі — пропущу" };
       if (seen.has(key)) return { line, question: q, duplicate: "повторюється у списку — пропущу" };
@@ -657,15 +661,14 @@ async function showBulkVocab() {
         <button class="btn btn-small" type="button" id="b-back">← Назад</button>
         <h2>Масово: слова</h2>
       </div>
-      <p class="small">Кожне слово — з нового рядка: <code>слово; переклад</code>.<br>
+      <p class="small">Кожне слово — з нового рядка: <code>слово; переклад російською</code>.<br>
         Кілька перекладів — через кому. Можна дописати ще через «;»: множину, приклад, переклад прикладу.</p>
-      <pre class="example-box">die Behörde; установа, відомство
-der Antrag; заява; die Anträge
-die Frist; строк; die Fristen; Die Frist endet am Montag.; Строк спливає в понеділок.</pre>
-      ${charPanelHtml()}
+      <pre class="example-box">die Behörde; учреждение, ведомство
+der Antrag; заявление; die Anträge
+die Frist; срок; die Fristen; Die Frist endet am Montag.; Срок истекает в понедельник.</pre>
       <div class="field">
         <label for="b-text">Слова</label>
-        <textarea id="b-text" rows="8" lang="de" placeholder="die Behörde; установа, відомство"></textarea>
+        <textarea id="b-text" rows="8" lang="de" placeholder="die Behörde; учреждение, ведомство"></textarea>
       </div>
       <div class="field">
         <label for="b-topic">Тема для всіх слів</label>
@@ -675,7 +678,6 @@ die Frist; строк; die Fristen; Die Frist endet am Montag.; Строк сп�
       <button class="btn btn-primary btn-block" type="button" id="b-preview">Переглянути</button>
       <div id="b-result"></div>
     </div>`;
-  wireCharPanel(container);
   container.querySelector("#b-back").addEventListener("click", showList);
 
   container.querySelector("#b-preview").addEventListener("click", () => {
@@ -691,7 +693,7 @@ die Frist; строк; die Fristen; Die Frist endet am Montag.; Строк сп�
           ? `<li class="pv-error">❌ ${escapeHtml(p.line)}<br><span class="small">${escapeHtml(p.error)}</span></li>`
           : p.duplicate
             ? `<li class="pv-skip">⏭ <span lang="de">${escapeHtml(p.question.de)}</span> — ${escapeHtml(p.duplicate)}</li>`
-            : `<li class="pv-ok">✓ <strong lang="de">${escapeHtml(p.question.de)}</strong> — ${escapeHtml(p.question.uk.join(", "))}
+            : `<li class="pv-ok">✓ <strong lang="de">${escapeHtml(p.question.de)}</strong> — ${escapeHtml(p.question.ru.join(", "))}
                 ${p.question.plural ? `<span class="muted small"> · Pl. ${escapeHtml(p.question.plural)}</span>` : ""}
                 ${!p.question.article ? `<br><span class="small muted">без артикля</span>` : ""}</li>`).join("")}
       </ul>
@@ -782,7 +784,6 @@ async function showBulkMc() {
 + 16
 - 17
 = Deutschland hat 16 Bundesländer.</pre>
-      ${charPanelHtml()}
       <div class="field">
         <label for="b-text">Тести</label>
         <textarea id="b-text" rows="10" lang="de"></textarea>
@@ -795,7 +796,6 @@ async function showBulkMc() {
       <button class="btn btn-primary btn-block" type="button" id="b-preview">Переглянути</button>
       <div id="b-result"></div>
     </div>`;
-  wireCharPanel(container);
   container.querySelector("#b-back").addEventListener("click", showList);
 
   container.querySelector("#b-preview").addEventListener("click", () => {
@@ -879,13 +879,17 @@ async function showPools() {
     return;
   }
 
-  const existing = new Set((await storage.getAllQuestions()).map((q) => q.id));
+  // id → дата останньої зміни запитання на цьому пристрої
+  const stored = new Map((await storage.getAllQuestions()).map((q) => [q.id, q.updated || ""]));
+  const existing = new Set(stored.keys());
+  // У наборі новіша версія, ніж на пристрої (напр. після оновлення застосунку)
+  const isNewer = (q) => existing.has(q.id) && (q.updated || "") > stored.get(q.id);
   // Завантажуємо всі набори, щоб показати, скільки в кожному нового
   const pools = await Promise.all(index.map(async (p) => {
     try {
       const data = await fetchJson(`./data/pools/${p.file}`);
       const qs = (data.questions || []).filter((q) => q && q.id && q.type);
-      return { ...p, questions: qs, added: qs.filter((q) => existing.has(q.id)).length };
+      return { ...p, questions: qs, added: qs.filter((q) => existing.has(q.id)).length, newer: qs.filter(isNewer).length };
     } catch (err) {
       return { ...p, error: err.message, questions: [], added: 0 };
     }
@@ -896,12 +900,12 @@ async function showPools() {
       <div class="pool-title">${escapeHtml(p.title || p.file)}</div>
       ${p.description ? `<div class="small muted">${escapeHtml(p.description)}</div>` : ""}
       ${p.error ? `<div class="small pv-error">${escapeHtml(p.error)}</div>` : `
-        <div class="small">Запитань: ${p.questions.length}${p.added ? ` · уже додано: ${p.added}` : ""}</div>
+        <div class="small">Запитань: ${p.questions.length}${p.added ? ` · уже додано: ${p.added}` : ""}${p.newer ? ` · <strong>є оновлення: ${p.newer}</strong>` : ""}</div>
         <div class="btn-row" style="margin-top:8px">
           <button class="btn btn-small btn-primary" type="button" data-pool="${i}" data-mode="new" ${p.added === p.questions.length ? "disabled" : ""}>
             ${p.added === p.questions.length ? "✓ Усі додано" : p.added ? `Додати нові (${p.questions.length - p.added})` : "Додати"}
           </button>
-          ${p.added ? `<button class="btn btn-small" type="button" data-pool="${i}" data-mode="update">Оновити й ті, що вже є</button>` : ""}
+          ${p.newer ? `<button class="btn btn-small" type="button" data-pool="${i}" data-mode="update">🔄 Оновити змінені (${p.newer})</button>` : ""}
         </div>`}
     </div>`).join("");
 
@@ -912,8 +916,9 @@ async function showPools() {
     let toSave = pool.questions;
     if (btn.dataset.mode === "new") {
       toSave = pool.questions.filter((q) => !existing.has(q.id));
-    } else if (!confirm(`Оновити запитання набору «${pool.title}»?\n\nЯкщо ви змінювали якісь із них, ваші зміни буде замінено версією з набору. Прогрес збережеться.`)) {
-      return;
+    } else {
+      toSave = pool.questions.filter(isNewer);
+      if (!confirm(`Оновити ${toSave.length} запитань набору «${pool.title}» до нової версії?\n\nЯкщо ви самі змінювали якісь із них, ваші зміни буде замінено. Прогрес збережеться.`)) return;
     }
     btn.disabled = true;
     // зберігаємо як є (зі своїми id, щоб повторне додавання не створювало дублікатів)

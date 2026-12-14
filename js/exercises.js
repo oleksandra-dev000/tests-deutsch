@@ -8,14 +8,15 @@
 //    Для слів (vocab) kind = "vocab-card" | "vocab-choice" | "vocab-write"
 //                           | "vocab-article" | "vocab-context".
 //  • Для кожного kind є функція-«рендерер» (див. RENDERERS внизу), яка малює вправу
-//    і, коли користувачка відповіла, викликає done({ result, ... }).
+//    і, коли відповідь дано, викликає done({ result, ... }).
 //  • Після відповіді: зберігаємо прогрес, показуємо ✅/🟡/❌ і кнопку «Далі».
 // =========================================================
 
 import * as storage from "./storage.js";
 import { check, splitArticle, normalize } from "./checker.js";
 import { applyResult } from "./srs.js";
-import { escapeHtml, toast, TYPE_NAMES, charPanelHtml, insertAtCursor, imageHtml, wireImageZoom } from "./ui.js";
+import { escapeHtml, toast, TYPE_NAMES, imageHtml, wireImageZoom, needsCheckHtml, ruText, parseDefgap, defgapText } from "./ui.js";
+import { translateToggleHtml, wireTranslateToggle } from "./translate.js";
 
 // Поточна сесія (або null)
 let S = null;
@@ -24,14 +25,14 @@ let S = null;
 export const MODE_NAMES = {
   test: "Тест", match: "Поєднання", write: "Письмово", vocab: "Слова",
   mixed: "Змішаний", mistakes: "Лише помилки", review: "Повторення", retry: "Повтор помилок",
-  exam: "Іспит", custom: "Вибрані запитання", card: "Розгорнуті",
+  exam: "Іспит", custom: "Вибрані запитання", card: "Розгорнуті", mydict: "Мій словник", defgap: "Визначення",
 };
 
 // Режими для слів
 export const VOCAB_MODES = {
   "vocab-card": "Картка",
-  "vocab-choice": "DE → UK, вибір",
-  "vocab-write": "UK → DE, письмово",
+  "vocab-choice": "DE → RU, вибір",
+  "vocab-write": "RU → DE, письмово",
   "vocab-article": "Артикль",
   "vocab-context": "Слово в контексті",
 };
@@ -69,11 +70,6 @@ function wordWithoutArticle(q) {
   return de;
 }
 
-/** Переклади як рядок: "довідка, посвідчення" */
-function ukText(q) {
-  return Array.isArray(q.uk) ? q.uk.join(", ") : String(q.uk || "");
-}
-
 /** Шукає слово в реченні-прикладі. Повертає { before, word, after } або null */
 function findInExample(q) {
   const word = wordWithoutArticle(q);
@@ -104,7 +100,8 @@ const MODE_TYPES = {
   write: ["open", "gap"],
   vocab: ["vocab"],
   card: ["card"],
-  mixed: ["mc", "tf", "match", "open", "gap", "vocab", "card"],
+  defgap: ["defgap"],
+  mixed: ["mc", "tf", "match", "open", "gap", "vocab", "card", "defgap"],
 };
 
 /**
@@ -244,6 +241,7 @@ function renderCurrent() {
         <div class="ex-progress-fill" style="width:${(S.index / total) * 100}%"></div>
       </div>
       <span class="ex-count">${S.index + 1} / ${total}</span>
+      ${translateToggleHtml()}
       ${S.exam ? `<span class="ex-timer" id="ex-timer" aria-label="Залишилось часу">⏱ ${formatTime(S.endsAt - Date.now())}</span>` : ""}
     </div>
     <div class="card ex-card">
@@ -257,6 +255,7 @@ function renderCurrent() {
 
   document.getElementById("ex-exit").addEventListener("click", exitSession);
   document.getElementById("ex-next").addEventListener("click", nextItem);
+  wireTranslateToggle(root());
 
   const body = document.getElementById("ex-body");
   const renderer = RENDERERS[item.kind];
@@ -275,7 +274,7 @@ function renderCurrent() {
 }
 
 /**
- * Викликається, коли користувачка відповіла.
+ * Викликається, коли відповідь дано.
  * res = { result, userAnswer, correctText, detailHtml?, canOverride?, autoNext? }
  */
 async function onAnswered(item, res) {
@@ -332,6 +331,7 @@ function showFeedback(entry) {
   if (entry.item.q.explanation) {
     html += `<div class="fb-explanation">💡 ${escapeHtml(entry.item.q.explanation)}</div>`;
   }
+  html += needsCheckHtml(entry.item.q);
   if (entry.item.q.source) {
     html += `<div class="fb-source">📖 Джерело: ${escapeHtml(entry.item.q.source)}</div>`;
   }
@@ -352,7 +352,7 @@ function showFeedback(entry) {
   next.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
-/** «Я мала рацію»: зарахувати відповідь і, за бажанням, додати її до прийнятних */
+/** «Моя відповідь правильна»: зарахувати відповідь і, за бажанням, додати її до прийнятних */
 async function overrideAnswer(entry) {
   entry.result = "correct";
   entry.detailHtml = `Відповідь «${escapeHtml(entry.userAnswer)}» зараховано як правильну.`;
@@ -466,11 +466,11 @@ function renderSummary() {
               <div class="answer-box" lang="de">${r.userAnswer ? escapeHtml(r.userAnswer) : "<em>(без тексту)</em>"}</div>
               <div class="small muted">Еталонна відповідь:</div>
               <div class="answer-box model" lang="de">${escapeHtml(r.correctText || "")}</div>
-              ${r.item.q.source ? `<div class="small">📖 ${escapeHtml(r.item.q.source)}</div>` : ""}
+              ${needsCheckHtml(r.item.q)}${r.item.q.source ? `<div class="small">📖 ${escapeHtml(r.item.q.source)}</div>` : ""}
               <div class="options options-3 grade-row">
-                <button type="button" class="option grade-yes" data-grade="correct">✓ Знала</button>
+                <button type="button" class="option grade-yes" data-grade="correct">✓ Знаю</button>
                 <button type="button" class="option grade-part" data-grade="almost">◐ Частково</button>
-                <button type="button" class="option grade-no" data-grade="wrong">✗ Не знала</button>
+                <button type="button" class="option grade-no" data-grade="wrong">✗ Не знаю</button>
               </div>
             </li>`).join("")}
         </ul>
@@ -485,7 +485,7 @@ function renderSummary() {
               ${r.userAnswer ? `<div class="small muted">Ваша відповідь: ${escapeHtml(r.userAnswer)}</div>` : ""}
               <div class="small">Правильно: <strong class="pre-wrap">${escapeHtml(r.correctText || "")}</strong></div>
               ${r.item.q.explanation ? `<div class="small">💡 ${escapeHtml(r.item.q.explanation)}</div>` : ""}
-              ${r.item.q.source ? `<div class="small">📖 ${escapeHtml(r.item.q.source)}</div>` : ""}
+              ${needsCheckHtml(r.item.q)}${r.item.q.source ? `<div class="small">📖 ${escapeHtml(r.item.q.source)}</div>` : ""}
             </li>`).join("")}
         </ul>
         <button class="btn btn-primary btn-block" type="button" id="sum-retry">Повторити помилки зараз</button>
@@ -532,9 +532,10 @@ function itemPrompt(item) {
   switch (item.kind) {
     case "vocab-card":
     case "vocab-choice": return q.de;
-    case "vocab-write": return ukText(q);
+    case "vocab-write": return ruText(q);
     case "vocab-article": return wordWithoutArticle(q);
     case "vocab-context": return q.example;
+    case "defgap": return `${q.term || ""}: ${defgapText(q)}`;
     default: return q.prompt || "";
   }
 }
@@ -543,10 +544,9 @@ function itemPrompt(item) {
 // Спільні елементи вправ
 // =========================================================
 
-/** HTML поля для письмової відповіді з кнопками ä ö ü ß */
+/** HTML поля для письмової відповіді */
 function answerInputHtml(placeholder = "Ваша відповідь") {
   return `
-    ${charPanelHtml()}
     <input type="text" id="ex-input" class="ex-input" placeholder="${escapeHtml(placeholder)}"
       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" lang="de" enterkeyhint="done">
     <button class="btn btn-primary btn-block" type="button" id="ex-check">Перевірити</button>
@@ -554,18 +554,13 @@ function answerInputHtml(placeholder = "Ваша відповідь") {
 }
 
 /**
- * Підключає поле відповіді: кнопки літер, Enter, кнопку «Перевірити».
+ * Підключає поле відповіді: Enter і кнопку «Перевірити».
  * onSubmit(текст) викликається один раз.
  */
 function wireAnswerInput(body, onSubmit) {
   const input = body.querySelector("#ex-input");
   const btn = body.querySelector("#ex-check");
 
-  body.querySelectorAll(".char-btn").forEach((b) => {
-    // mousedown + preventDefault — щоб поле не втрачало фокус (і клавіатура на телефоні не ховалась)
-    b.addEventListener("mousedown", (e) => e.preventDefault());
-    b.addEventListener("click", () => insertAtCursor(input, b.dataset.char));
-  });
 
   let submitted = false;
   function submit() {
@@ -574,7 +569,6 @@ function wireAnswerInput(body, onSubmit) {
     submitted = true;
     input.disabled = true;
     btn.hidden = true;
-    body.querySelectorAll(".char-btn").forEach((b) => { b.disabled = true; });
     onSubmit(input.value);
   }
   btn.addEventListener("click", submit);
@@ -746,6 +740,68 @@ function renderGap(body, item, done) {
   });
 }
 
+// ---------- defgap: визначення з пропусками, слова з банку ----------
+function renderDefgap(body, item, done) {
+  const q = item.q;
+  const { parts, gaps } = parseDefgap(q.prompt);
+  // Банк слів: правильні слова + слова-«пастки», перемішані
+  const chips = shuffle([...gaps, ...(q.distractors || []).filter(Boolean)].map((text) => ({ text })));
+  const slots = gaps.map(() => null);   // у кожному пропуску — номер слова з банку або null
+  let target = null;                    // пропуск, який вибрали натисканням (інакше — перший вільний)
+  let checked = false;
+
+  const slotHtml = (i) => {
+    const c = slots[i];
+    return `<button type="button" class="gap-slot ${c === null ? "is-empty" : ""} ${target === i ? "is-target" : ""}" data-slot="${i}"
+      aria-label="Пропуск ${i + 1}${c === null ? " (порожній)" : ": " + escapeHtml(chips[c].text)}">${c === null ? "&nbsp;" + (i + 1) + "&nbsp;" : escapeHtml(chips[c].text)}</button>`;
+  };
+
+  function draw() {
+    body.innerHTML = `
+      <div class="defgap-term">Begriff: <strong lang="de">${escapeHtml(q.term || "")}</strong></div>
+      <div class="ex-prompt defgap-text" lang="de">${parts.map((p, i) => escapeHtml(p) + (i < gaps.length ? slotHtml(i) : "")).join("")}</div>
+      ${checked ? "" : `<p class="muted small">Натискайте слова внизу — кожне стане в перший вільний пропуск. Натисніть на заповнений пропуск, щоб повернути слово.</p>
+      <div class="word-bank">${chips.map((c, j) => `<button type="button" class="chip" data-chip="${j}" lang="de" ${slots.includes(j) ? "hidden" : ""}>${escapeHtml(c.text)}</button>`).join("")}</div>
+      <button class="btn btn-primary btn-block" type="button" id="dg-check" ${slots.includes(null) ? "disabled" : ""}>Перевірити</button>`}`;
+    if (checked) return;
+
+    body.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => {
+      const free = target !== null && slots[target] === null ? target : slots.indexOf(null);
+      if (free < 0) return;
+      slots[free] = Number(b.dataset.chip);
+      target = null;
+      draw();
+    }));
+    body.querySelectorAll(".gap-slot").forEach((b) => b.addEventListener("click", () => {
+      const i = Number(b.dataset.slot);
+      if (slots[i] !== null) slots[i] = null;           // повернути слово в банк
+      target = slots[i] === null ? i : null;            // і саме сюди поставити наступне
+      draw();
+    }));
+    body.querySelector("#dg-check").addEventListener("click", check);
+  }
+
+  function check() {
+    checked = true;
+    const ok = gaps.map((g, i) => chips[slots[i]].text === g);
+    draw();
+    body.querySelectorAll(".gap-slot").forEach((b, i) => {
+      b.disabled = true;
+      b.classList.add(ok[i] ? "is-correct" : "is-wrong");
+      if (!ok[i]) b.innerHTML = `<s>${escapeHtml(chips[slots[i]].text)}</s> → ${escapeHtml(gaps[i])}`;
+    });
+    const wrong = ok.filter((x) => !x).length;
+    done({
+      result: wrong ? "wrong" : "correct",
+      userAnswer: parts.map((p, i) => p + (i < gaps.length ? chips[slots[i]].text : "")).join(""),
+      correctText: defgapText(q, true),
+      detailHtml: wrong ? `Неправильно заповнено пропусків: ${wrong} з ${gaps.length}` : undefined,
+    });
+  }
+
+  draw();
+}
+
 // ---------- match: поєднання пар ----------
 function renderMatch(body, item, done) {
   const q = item.q;
@@ -767,7 +823,7 @@ function renderMatch(body, item, done) {
       + `<p class="muted small">Натисніть елемент ліворуч, потім його пару праворуч.</p>
       <div class="match-grid">
         <div class="match-col">${pairs.map((p, i) => `<button type="button" class="match-item" data-side="L" data-idx="${i}" lang="de">${escapeHtml(p[0])}</button>`).join("")}</div>
-        <div class="match-col">${right.map((r, i) => `<button type="button" class="match-item" data-side="R" data-idx="${i}">${escapeHtml(r.text)}</button>`).join("")}</div>
+        <div class="match-col">${right.map((r, i) => `<button type="button" class="match-item" data-side="R" data-idx="${i}" lang="${/[А-Яа-яЁё]/.test(r.text) ? "ru" : "de"}">${escapeHtml(r.text)}</button>`).join("")}</div>
       </div>`;
 
     const btn = (side, idx) => body.querySelector(`.match-item[data-side="${side}"][data-idx="${idx}"]`);
@@ -843,15 +899,15 @@ function renderVocabCard(body, item, done) {
       <div class="flash-word" lang="de">${escapeHtml(q.de)}</div>
       ${q.plural ? `<div class="muted small" lang="de">Pl.: ${escapeHtml(q.plural)}</div>` : ""}
       <div class="flash-back" hidden>
-        <div class="flash-uk">${escapeHtml(ukText(q))}</div>
+        <div class="flash-ru" lang="ru">${escapeHtml(ruText(q))}</div>
         ${q.example ? `<div class="flash-example" lang="de">${escapeHtml(q.example)}</div>` : ""}
-        ${q.exampleUk ? `<div class="muted small">${escapeHtml(q.exampleUk)}</div>` : ""}
+        ${q.exampleRu ? `<div class="muted small" lang="ru">${escapeHtml(q.exampleRu)}</div>` : ""}
       </div>
     </div>
     <button class="btn btn-primary btn-block" type="button" id="flip">Показати переклад</button>
     <div class="options options-2" id="self-grade" hidden>
-      <button type="button" class="option grade-yes" id="knew">✓ Знала</button>
-      <button type="button" class="option grade-no" id="didnt">✗ Не знала</button>
+      <button type="button" class="option grade-yes" id="knew">✓ Знаю</button>
+      <button type="button" class="option grade-no" id="didnt">✗ Не знаю</button>
     </div>`;
 
   const flip = body.querySelector("#flip");
@@ -865,30 +921,35 @@ function renderVocabCard(body, item, done) {
 
   const grade = (ok) => done({
     result: ok ? "correct" : "wrong",
-    userAnswer: ok ? "Знала" : "Не знала",
-    correctText: ukText(q),
+    userAnswer: ok ? "Знаю" : "Не знаю",
+    correctText: ruText(q),
     autoNext: true,
   });
   body.querySelector("#knew").addEventListener("click", () => grade(true));
   body.querySelector("#didnt").addEventListener("click", () => grade(false));
 }
 
-// ---------- vocab 2: DE → UK, вибір з 4 ----------
+/** Слово без артикля, малими літерами — щоб не брати те саме слово як «неправильний» варіант */
+function sameWordKey(de) {
+  return String(de || "").toLocaleLowerCase("de").replace(/^(der|die|das)\s+/, "").trim();
+}
+
+// ---------- vocab 2: DE → RU, вибір з 4 ----------
 function renderVocabChoice(body, item, done) {
   const q = item.q;
-  const correct = ukText(q);
+  const correct = ruText(q);
   // Неправильні варіанти — переклади інших слів
   const others = shuffle(
     [...new Set(S.allQuestions
-      .filter((o) => o.type === "vocab" && o.id !== q.id)
-      .map(ukText)
+      .filter((o) => o.type === "vocab" && o.id !== q.id && sameWordKey(o.de) !== sameWordKey(q.de)) // те саме слово з іншого набору — не варіант
+      .map(ruText)
       .filter((t) => t && t !== correct))],
   ).slice(0, 3);
   const options = shuffle([{ label: correct, ok: true }, ...others.map((t) => ({ label: t, ok: false }))]);
 
   body.innerHTML = promptHtml(q.de, "ex-prompt-big")
     + `<p class="muted small">Оберіть переклад</p>`
-    + `<div class="options">${options.map((o, i) => `<button type="button" class="option" data-i="${i}">${escapeHtml(o.label)}</button>`).join("")}</div>`;
+    + `<div class="options">${options.map((o, i) => `<button type="button" class="option" data-i="${i}" lang="ru">${escapeHtml(o.label)}</button>`).join("")}</div>`;
 
   body.querySelectorAll(".option").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -898,7 +959,7 @@ function renderVocabChoice(body, item, done) {
       let detail = ok ? "" : `Правильна відповідь: <strong>${escapeHtml(correct)}</strong>`;
       if (q.example) {
         detail += `${detail ? "<br>" : ""}<span lang="de">${escapeHtml(q.example)}</span>`
-          + (q.exampleUk ? `<br><span class="muted">${escapeHtml(q.exampleUk)}</span>` : "");
+          + (q.exampleRu ? `<br><span class="muted" lang="ru">${escapeHtml(q.exampleRu)}</span>` : "");
       }
       done({
         result: ok ? "correct" : "wrong",
@@ -910,11 +971,11 @@ function renderVocabChoice(body, item, done) {
   });
 }
 
-// ---------- vocab 3: UK → DE, письмово ----------
+// ---------- vocab 3: RU → DE, письмово ----------
 function renderVocabWrite(body, item, done) {
   const q = item.q;
   const hasArticle = !!articleOf(q);
-  body.innerHTML = `<div class="ex-prompt ex-prompt-big">${escapeHtml(ukText(q))}</div>`
+  body.innerHTML = `<div class="ex-prompt ex-prompt-big" lang="ru">${escapeHtml(ruText(q))}</div>`
     + `<p class="muted small">Напишіть німецькою${hasArticle ? " — разом з артиклем (der / die / das)" : ""}</p>`
     + answerInputHtml(hasArticle ? "напр. die …" : "Слово німецькою");
 
@@ -933,7 +994,7 @@ function renderVocabArticle(body, item, done) {
   const word = wordWithoutArticle(q);
   const options = ARTICLES.map((a) => ({ label: a, value: a }));
   body.innerHTML = promptHtml(`___ ${word}`, "ex-prompt-big")
-    + `<p class="muted small">${escapeHtml(ukText(q))}</p>`
+    + `<p class="muted small" lang="ru">${escapeHtml(ruText(q))}</p>`
     + optionsHtml(options, "options-3");
 
   body.querySelectorAll(".option").forEach((btn) => {
@@ -954,14 +1015,14 @@ function renderVocabContext(body, item, done) {
   const q = item.q;
   const found = findInExample(q);
   body.innerHTML = `<div class="ex-prompt" lang="de">${escapeHtml(found.before)}<span class="gap-blank">&nbsp;?&nbsp;</span>${escapeHtml(found.after)}</div>`
-    + (q.exampleUk ? `<p class="muted small">${escapeHtml(q.exampleUk)}</p>` : "")
+    + (q.exampleRu ? `<p class="muted small" lang="ru">${escapeHtml(q.exampleRu)}</p>` : "")
     + answerInputHtml("Пропущене слово");
 
   wireAnswerInput(body, (text) => {
     const res = checkText(text, { answers: [found.word], requireArticle: false, tolerance: q.tolerance });
     body.querySelector(".ex-prompt").innerHTML =
       `${escapeHtml(found.before)}<strong class="gap-filled">${escapeHtml(found.word)}</strong>${escapeHtml(found.after)}`;
-    res.detailHtml = (res.detailHtml ? res.detailHtml + "<br>" : "") + `<span lang="de">${escapeHtml(q.de)}</span> — ${escapeHtml(ukText(q))}`;
+    res.detailHtml = (res.detailHtml ? res.detailHtml + "<br>" : "") + `<span lang="de">${escapeHtml(q.de)}</span> — ${escapeHtml(ruText(q))}`;
     done({ ...res, canOverride: true });
   });
 }
@@ -975,28 +1036,22 @@ function renderCard(body, item, done) {
   body.innerHTML = promptHtml(q.prompt)
     + `<label for="ex-card-text" class="small muted" style="font-weight:400">
         Ваша відповідь ${exam ? "" : "(необов'язково — можна відповісти подумки)"}</label>
-      ${charPanelHtml()}
-      <textarea id="ex-card-text" class="ex-input" rows="4" lang="de" spellcheck="false"></textarea>
+        <textarea id="ex-card-text" class="ex-input" rows="4" lang="de" spellcheck="false"></textarea>
       <button class="btn btn-primary btn-block" type="button" id="card-show">${exam ? "Далі →" : "Показати відповідь"}</button>
       <div id="card-answer" hidden>
         <div class="small muted" style="margin-top:12px">Еталонна відповідь:</div>
         <div class="answer-box model" lang="de">${escapeHtml(q.modelAnswer || "")}</div>
         ${q.explanation ? `<div class="small">💡 ${escapeHtml(q.explanation)}</div>` : ""}
-        ${q.source ? `<div class="small muted">📖 Джерело: ${escapeHtml(q.source)}</div>` : ""}
+        ${needsCheckHtml(q)}${q.source ? `<div class="small muted">📖 Джерело: ${escapeHtml(q.source)}</div>` : ""}
         <p class="small" style="margin:12px 0 6px"><strong>Наскільки ви знали відповідь?</strong></p>
         <div class="options options-3">
-          <button type="button" class="option grade-yes" data-grade="correct">✓ Знала</button>
+          <button type="button" class="option grade-yes" data-grade="correct">✓ Знаю</button>
           <button type="button" class="option grade-part" data-grade="almost">◐ Частково</button>
-          <button type="button" class="option grade-no" data-grade="wrong">✗ Не знала</button>
+          <button type="button" class="option grade-no" data-grade="wrong">✗ Не знаю</button>
         </div>
       </div>`;
 
   const textarea = body.querySelector("#ex-card-text");
-  // кнопки ä ö ü ß вставляють у поле відповіді
-  body.querySelectorAll(".char-btn").forEach((b) => {
-    b.addEventListener("mousedown", (e) => e.preventDefault());
-    b.addEventListener("click", () => insertAtCursor(textarea, b.dataset.char));
-  });
 
   const showBtn = body.querySelector("#card-show");
   showBtn.addEventListener("click", () => {
@@ -1007,7 +1062,6 @@ function renderCard(body, item, done) {
     }
     textarea.readOnly = true;
     showBtn.hidden = true;
-    body.querySelectorAll(".char-btn").forEach((b) => { b.disabled = true; });
     const answer = body.querySelector("#card-answer");
     answer.hidden = false;
     answer.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -1030,6 +1084,7 @@ const RENDERERS = {
   tf: renderTF,
   open: renderOpen,
   gap: renderGap,
+  defgap: renderDefgap,
   match: renderMatch,
   "vocab-card": renderVocabCard,
   "vocab-choice": renderVocabChoice,
