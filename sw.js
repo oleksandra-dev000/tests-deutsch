@@ -14,7 +14,7 @@
 // Нові файли коду додавайте в APP_FILES, нові пули й картинки — в OPTIONAL_FILES.
 // =========================================================
 
-const CACHE = "tests-v8";
+const CACHE = "tests-v10";
 
 const APP_FILES = [
   "./",
@@ -53,6 +53,8 @@ const OPTIONAL_FILES = [
   "./data/pools/betriebsdienst-fahren-auf-sicht-zmba.json",
   "./data/pools/betriebsdienst-etcs.json",
   "./data/pools/betriebsdienst-begriffe.json",
+  "./data/pools/betriebsdienst-probepruefung.json",
+  "./data/pools/betriebsdienst-ergaenzung.json",
   // Картинки до запитань
   "./data/pools/img/bue-bue-tafel.svg",
   "./data/pools/img/bue-einschaltstrecke.svg",
