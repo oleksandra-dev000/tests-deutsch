@@ -857,3 +857,22 @@ body.translate-mode #screen-exercise .match-item:not(.is-correct) { border-style
 .chip, .gap-slot { max-width: 100%; overflow-wrap: anywhere; }
 .chip:hover { border-color: var(--primary); }
 body.translate-mode #screen-exercise .chip, body.translate-mode #screen-exercise .gap-slot:not(:disabled) { border-style: dashed; cursor: help; }
+
+/* ---------- Вибір кількох тем у фільтрі «Навчання» ---------- */
+.topic-list { margin-top: 12px; }
+.topic-list legend { margin-bottom: 6px; }
+.topic-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.topic-check:hover { background: var(--surface-2); }
+.topic-check input { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--primary); }
+.topic-group { margin: 4px 0; }
+.topic-group-items { margin-left: 18px; padding-left: 10px; border-left: 2px solid var(--border); }
+#lf-clear { margin-top: 8px; }

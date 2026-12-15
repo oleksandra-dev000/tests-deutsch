@@ -14,7 +14,7 @@
 // Нові файли коду додавайте в APP_FILES, нові пули й картинки — в OPTIONAL_FILES.
 // =========================================================
 
-const CACHE = "tests-v7";
+const CACHE = "tests-v8";
 
 const APP_FILES = [
   "./",

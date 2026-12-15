@@ -82,26 +82,35 @@ async function loadData() {
 
 // ---------- Фільтри (тема, тег, кількість) ----------
 
-/** Поточні фільтри (зберігаються в налаштуваннях, щоб не вибирати щоразу) */
+/**
+ * Поточні фільтри (зберігаються в налаштуваннях, щоб не вибирати щоразу).
+ * topics — список вибраних тем; порожній список = усі теми.
+ */
 function getFilters() {
   const saved = storage.getSettings().learnFilters || {};
-  return { topic: saved.topic || "", count: saved.count ?? 20 };
+  let topics = Array.isArray(saved.topics) ? saved.topics : [];
+  // Раніше можна було вибрати лише одну тему (поле topic) — переносимо її у список
+  if (!Array.isArray(saved.topics) && saved.topic) topics = [saved.topic];
+  return { topics, count: saved.count ?? 20 };
 }
+
+/** Чи відкритий блок «Фільтри» (щоб не згортався після кожної позначки) */
+let filtersOpen = false;
 
 function setFilters(changes) {
   storage.saveSettings({ learnFilters: { ...getFilters(), ...changes } });
 }
 
 /**
- * Залишає лише запитання вибраної теми.
- * Тема "group:Betriebsdienst" = усі теми, що починаються з "Betriebsdienst / ".
+ * Залишає лише запитання вибраних тем (якщо нічого не вибрано — усі).
+ * Старе значення "group:Betriebsdienst" = усі теми, що починаються з "Betriebsdienst / ".
  */
 function applyFilters(questions, f) {
-  return questions.filter((q) => topicMatches(q.topic || "", f.topic));
+  if (!f.topics.length) return questions;
+  return questions.filter((q) => f.topics.some((t) => topicMatches(q.topic || "", t)));
 }
 
 function topicMatches(topic, filter) {
-  if (!filter) return true;
   if (filter.startsWith("group:")) {
     const g = filter.slice(6);
     return topic === g || topic.startsWith(g + " / ");
@@ -109,15 +118,37 @@ function topicMatches(topic, filter) {
   return topic === filter;
 }
 
-/** Групи тем: частина назви до " / " (лише якщо в групі кілька тем) */
-function topicGroups(topics) {
-  const count = new Map();
+/** Група теми: частина до " / " (або "" для тем без групи) */
+function groupOf(topic) {
+  return topic.includes(" / ") ? topic.split(" / ")[0] : "";
+}
+
+/** HTML списку тем з позначками, згрупований: «Betriebsdienst — усе» + теми групи */
+function topicChecklistHtml(topics, selected) {
+  const byGroup = new Map();
   for (const t of topics) {
-    if (!t.includes(" / ")) continue;
-    const g = t.split(" / ")[0];
-    count.set(g, (count.get(g) || 0) + 1);
+    const g = groupOf(t);
+    if (!byGroup.has(g)) byGroup.set(g, []);
+    byGroup.get(g).push(t);
   }
-  return [...count.entries()].filter(([, n]) => n > 1).map(([g]) => g);
+  const item = (t, label) => `
+    <label class="topic-check"><input type="checkbox" class="lf-topic" value="${escapeHtml(t)}" ${selected.has(t) ? "checked" : ""}>
+      <span>${escapeHtml(label)}</span></label>`;
+  let html = "";
+  for (const [g, list] of byGroup) {
+    if (g && list.length > 1) {
+      const n = list.filter((t) => selected.has(t)).length;
+      html += `<div class="topic-group">
+        <label class="topic-check topic-check-group"><input type="checkbox" class="lf-group" value="${escapeHtml(g)}"
+          ${n === list.length ? "checked" : ""} ${n && n < list.length ? 'data-partial="1"' : ""}>
+          <span><strong>${escapeHtml(g)}</strong> — усе</span></label>
+        <div class="topic-group-items">${list.map((t) => item(t, t.slice(g.length + 3))).join("")}</div>
+      </div>`;
+    } else {
+      html += list.map((t) => item(t, t)).join("");
+    }
+  }
+  return html;
 }
 
 const COUNT_OPTIONS = [[10, "10"], [20, "20"], [30, "30"], [0, "усі"]];
@@ -136,17 +167,24 @@ async function renderLearn() {
   const settings = storage.getSettings();
   const f = getFilters();
   const topics = [...new Set(all.map((q) => q.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
-  // якщо вибрана тема/тег зникли з бази — скидаємо
-  const groups = topicGroups(topics);
-  const topicExists = f.topic.startsWith("group:") ? groups.includes(f.topic.slice(6)) : topics.includes(f.topic);
-  if (f.topic && !topicExists) { f.topic = ""; setFilters({ topic: "" }); }
+  // Старий вибір групи ("group:…") розгортаємо в її теми; теми, яких уже немає в базі, прибираємо
+  const cleanTopics = [...new Set(f.topics.flatMap((t) => (t.startsWith("group:") ? topics.filter((x) => topicMatches(x, t)) : [t])))]
+    .filter((t) => topics.includes(t));
+  if (cleanTopics.length !== f.topics.length || cleanTopics.some((t, i) => t !== f.topics[i])) {
+    f.topics = cleanTopics;
+    setFilters({ topics: cleanTopics });
+  }
+  const selected = new Set(f.topics);
 
   const filtered = applyFilters(all, f);
   const due = dueQuestions(filtered, byId).length;
   const mistakes = mistakeQuestions(filtered, byId).length;
   const myWords = all.filter(isMyWord).length;
-  const isFiltered = !!f.topic;
-  const filterSummary = [f.topic ? f.topic.replace(/^group:/, "") + (f.topic.startsWith("group:") ? " (усе)" : "") : "усі теми", f.count ? `по ${f.count}` : "усі питання"]
+  const isFiltered = f.topics.length > 0;
+  const topicSummary = !isFiltered ? "усі теми"
+    : f.topics.length === 1 ? f.topics[0]
+    : `${f.topics.length} ${f.topics.length < 5 ? "теми" : "тем"}`;
+  const filterSummary = [topicSummary, f.count ? `по ${f.count}` : "усі питання"]
     .filter(Boolean).join(" · ");
 
   const modes = [
@@ -176,19 +214,13 @@ async function renderLearn() {
       </p>
     </div>
 
-    <details class="card filters" ${isFiltered ? "open" : ""}>
+    <details class="card filters" ${isFiltered || filtersOpen ? "open" : ""}>
       <summary><strong>Фільтри</strong> <span class="muted small">— ${escapeHtml(filterSummary)}</span></summary>
-      <div class="filter-row" style="margin-top:12px">
-        <div class="field">
-          <label for="lf-topic">Тема</label>
-          <select id="lf-topic">
-            <option value="">Усі теми</option>
-            ${groups.length ? `<optgroup label="Групи тем">${groups.map((g) => `<option value="group:${escapeHtml(g)}" ${"group:" + g === f.topic ? "selected" : ""}>${escapeHtml(g)} — усе</option>`).join("")}</optgroup><optgroup label="Теми">` : ""}
-            ${topics.map((t) => `<option value="${escapeHtml(t)}" ${t === f.topic ? "selected" : ""}>${escapeHtml(t)}</option>`).join("")}
-            ${groups.length ? "</optgroup>" : ""}
-          </select>
-        </div>
-      </div>
+      <fieldset class="field topic-list">
+        <legend>Теми <span class="muted small">(можна кілька; нічого не вибрано — усі теми)</span></legend>
+        ${topicChecklistHtml(topics, selected)}
+        ${isFiltered ? `<button type="button" class="btn btn-small" id="lf-clear">✕ Скинути вибір (усі теми)</button>` : ""}
+      </fieldset>
       <fieldset class="field toggle-group count-group">
         <legend>Кількість питань у сесії</legend>
         ${COUNT_OPTIONS.map(([n, label]) => `
@@ -216,7 +248,21 @@ async function renderLearn() {
   wireBackupBanner(box, renderLearn);
 
   // Зміна фільтрів — зберегти й перемалювати екран (оновляться лічильники)
-  box.querySelector("#lf-topic").addEventListener("change", (e) => { setFilters({ topic: e.target.value }); renderLearn(); });
+  const details = box.querySelector("details.filters");
+  details.addEventListener("toggle", () => { filtersOpen = details.open; });
+  // Позначка «група — усе» у проміжному стані (вибрано частину тем групи)
+  box.querySelectorAll(".lf-group[data-partial]").forEach((c) => { c.indeterminate = true; });
+  const saveTopics = (list) => { filtersOpen = true; setFilters({ topics: list }); renderLearn(); };
+  box.querySelectorAll(".lf-topic").forEach((c) => c.addEventListener("change", () => {
+    saveTopics([...box.querySelectorAll(".lf-topic:checked")].map((x) => x.value));
+  }));
+  box.querySelectorAll(".lf-group").forEach((c) => c.addEventListener("change", () => {
+    const g = c.value;
+    const inGroup = topics.filter((t) => groupOf(t) === g);
+    const rest = f.topics.filter((t) => groupOf(t) !== g);
+    saveTopics(c.checked ? [...rest, ...inGroup] : rest);
+  }));
+  box.querySelector("#lf-clear")?.addEventListener("click", () => saveTopics([]));
   box.querySelectorAll('input[name="lf-count"]').forEach((r) => {
     r.addEventListener("change", () => { setFilters({ count: Number(r.value) }); renderLearn(); });
   });
