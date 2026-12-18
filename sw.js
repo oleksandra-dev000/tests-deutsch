@@ -14,7 +14,7 @@
 // Нові файли коду додавайте в APP_FILES, нові пули й картинки — в OPTIONAL_FILES.
 // =========================================================
 
-const CACHE = "tests-v11";
+const CACHE = "tests-v12";
 
 const APP_FILES = [
   "./",
@@ -57,11 +57,19 @@ const OPTIONAL_FILES = [
   "./data/pools/betriebsdienst-ergaenzung.json",
   "./data/pools/betriebsdienst-anlage67.json",
   "./data/pools/anlage5.json",
+  "./data/pools/betriebsdienst-lek-unregelmaessigkeiten.json",
   // Картинки до запитань
   "./data/pools/img/a67-a11.svg",
   "./data/pools/img/a67-a12.svg",
   "./data/pools/img/a67-a18.svg",
   "./data/pools/img/a67-a23.svg",
+  "./data/pools/img/a5-direkte-bremse.jpg",
+  "./data/pools/img/lek1812-a1.svg",
+  "./data/pools/img/lek1812-a4.svg",
+  "./data/pools/img/lek1812-a10.svg",
+  "./data/pools/img/lek1812-a14.svg",
+  "./data/pools/img/lek1812-a15.svg",
+  "./data/pools/img/lek1812-a17.svg",
   "./data/pools/img/bue-bue-tafel.svg",
   "./data/pools/img/bue-einschaltstrecke.svg",
   "./data/pools/img/bue-wiederholer.jpg",
